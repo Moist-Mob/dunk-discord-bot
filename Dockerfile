@@ -1,4 +1,4 @@
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 
 WORKDIR /bot
 ADD src/ /bot/src/
@@ -6,7 +6,7 @@ ADD package-lock.json package.json tsconfig.json /bot/
 RUN npm install
 RUN npx tsc
 
-FROM node:22-alpine
+FROM node:26-alpine
 WORKDIR /bot
 COPY --from=build /bot/dist/ /bot/dist/
 COPY --from=build /bot/node_modules/ /bot/node_modules/
