@@ -1,5 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { Static, Type as T } from '@sinclair/typebox';
 import { TypeCompiler } from '@sinclair/typebox/compiler';
@@ -55,10 +55,10 @@ export const initYoutube = async ({ config }: YoutubeInit): Promise<Youtube> => 
   let nextTime = Date.now();
 
   // stateFile is a name in the data directory.
-  const baseDir = paths.data + sep;
-  const stateFile = resolve(baseDir, stateFileName);
-  if (!stateFile.startsWith(baseDir)) {
-    throw new Error('Refusing to escape the data directory');
+  const stateFile = resolve(paths.data, stateFileName);
+  const rel = relative(paths.data, stateFile);
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
+    throw new Error('stateFile must be a file name in the data directory');
   }
 
   const pushVideos = async (videos: FeedEntry[]) => {
