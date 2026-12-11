@@ -11,14 +11,13 @@ import { initEventSub } from './eventsub';
 import { logger } from './util';
 import { initNotifications, NotificationType } from './notifications';
 import { initYoutube } from './youtube';
-import { clearHeartbeat, startHeartbeat } from './heartbeat';
+import { startHealthServer } from './health';
 
 // `--smoke`: exit once every module has loaded, to check an image without its credentials.
 if (process.argv.includes('--smoke')) process.exit(0);
 
 (async () => {
   const log = logger('main');
-  clearHeartbeat();
 
   const { config, secrets } = await loadConfig();
 
@@ -28,7 +27,7 @@ if (process.argv.includes('--smoke')) process.exit(0);
   });
 
   const { getPingRole, announce, shutdown: shutdownDiscord } = discord;
-  startHeartbeat(discord.isConnected);
+  startHealthServer(discord.isConnected);
 
   const { onVideo, shutdown: shutdownYoutube } = await initYoutube({
     config: config.youtube,

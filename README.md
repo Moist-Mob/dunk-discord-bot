@@ -89,13 +89,13 @@ Add or assign emojis to trigger role add/remove, and add them to `config.json`'s
 
 Where the bot looks for its files, each overridable in the environment:
 
-| Variable       | Default                            |                                                    |
-| -------------- | ---------------------------------- | -------------------------------------------------- |
-| `CONFIG_FILE`  | `config.json` in the project root  | Read only.                                         |
-| `SECRETS_FILE` | `secrets.json` in the project root | Rewritten when the Twitch token refreshes.         |
-| `DATA_DIR`     | `data/` in the project root        | The YouTube state file, and the heartbeat (below). |
+| Variable       | Default                            |                                            |
+| -------------- | ---------------------------------- | ------------------------------------------ |
+| `CONFIG_FILE`  | `config.json` in the project root  | Read only.                                 |
+| `SECRETS_FILE` | `secrets.json` in the project root | Rewritten when the Twitch token refreshes. |
+| `DATA_DIR`     | `data/` in the project root        | The YouTube state file.                    |
 
-While connected to Discord, the bot rewrites `heartbeat` in the data directory every 15 seconds. It has no port, so this is what the Docker image's health check looks at.
+`GET /healthz` on `PORT` (default 3000) answers 200 while the bot is connected to Discord, and 503 otherwise. The Docker image's health check uses it.
 
 # Running
 
@@ -113,6 +113,7 @@ docker run --init --rm \
   -v "$PWD/config.json:/app/config.json:ro" \
   -v "$PWD/secrets.json:/app/secrets.json" \
   -v "$PWD/data:/data" \
+  -p 127.0.0.1:3000:3000 \
   dunk-discord-bot
 ```
 

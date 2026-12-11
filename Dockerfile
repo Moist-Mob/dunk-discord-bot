@@ -23,8 +23,9 @@ COPY --from=build /app/dist dist
 # Run as `node` unless the container is given another user that can write /data and
 # secrets.json.
 USER node
-# The bot has no port; it rewrites /data/heartbeat every 15s while connected to Discord.
-# Healthy while that file is under a minute old. Connecting can take a while after a restart.
+# GET /healthz on PORT: 200 while connected to Discord. Connecting can take a while after a
+# restart, hence the long start period.
+EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=60s --start-interval=2s --retries=2 \
-  CMD node -e "try { process.exit(Date.now() - require('fs').statSync(process.env.DATA_DIR + '/heartbeat').mtimeMs < 60000 ? 0 : 1) } catch { process.exit(1) }"
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
 CMD ["node", "dist/index.js"]
