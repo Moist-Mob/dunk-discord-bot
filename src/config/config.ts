@@ -1,9 +1,8 @@
-import { resolve } from 'node:path';
-
 import { Static, StaticDecode, Type as T } from '@sinclair/typebox';
 
 import { Secret } from './secret';
 import { FileSource } from './file_source';
+import { paths } from './paths';
 import { TwitchConfig, TwitchSecrets, UserCredentials } from './_twitch';
 import { DiscordConfig, DiscordSecrets } from './_discord';
 import { YoutubeConfig } from './_youtube';
@@ -19,8 +18,8 @@ const Secrets = T.Object({
   discord: DiscordSecrets,
 });
 
-const configFile = new FileSource(resolve(__dirname, '..', '..', 'config.json'), Config);
-const secretsFile = new FileSource(resolve(__dirname, '..', '..', 'secrets.json'), Secrets);
+const configFile = new FileSource(paths.config, Config);
+const secretsFile = new FileSource(paths.secrets, Secrets);
 
 export type Secrets = StaticDecode<typeof Secrets>;
 export type Config = StaticDecode<typeof Config>;
