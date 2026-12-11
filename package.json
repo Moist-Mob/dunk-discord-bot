@@ -2,14 +2,21 @@
   "name": "dunk-discord-bot",
   "version": "1.0.0",
   "main": "dist/index.js",
+  "packageManager": "pnpm@12.28.0",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write src",
+    "format:check": "prettier --check src"
   },
   "author": "",
   "license": "MIT",
   "description": "",
   "devDependencies": {
     "prettier": "^3.3.3",
+    "tsx": "^4.19.2",
     "typescript": "^5.5.4"
   },
   "dependencies": {
@@ -20,7 +27,6 @@
     "@twurple/eventsub-ws": "^7.2.1",
     "discord.js": "^14.25.1",
     "fast-xml-parser": "^5.5.5",
-    "stream-watch": "^0.1.0-pre.2",
-    "tsx": "^4.19.2"
+    "stream-watch": "^0.1.0-pre.2"
   }
 }

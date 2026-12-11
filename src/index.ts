@@ -11,6 +11,10 @@ import { initEventSub } from './eventsub';
 import { logger } from './util';
 import { initNotifications, NotificationType } from './notifications';
 import { initYoutube } from './youtube';
+import { startHealthServer } from './health';
+
+// `--smoke`: exit once every module has loaded, to check an image without its credentials.
+if (process.argv.includes('--smoke')) process.exit(0);
 
 (async () => {
   const log = logger('main');
@@ -23,6 +27,7 @@ import { initYoutube } from './youtube';
   });
 
   const { getPingRole, announce, shutdown: shutdownDiscord } = discord;
+  startHealthServer(discord.isConnected);
 
   const { onVideo, shutdown: shutdownYoutube } = await initYoutube({
     config: config.youtube,

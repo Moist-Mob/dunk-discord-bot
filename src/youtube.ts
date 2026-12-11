@@ -1,9 +1,9 @@
 import { readFile, writeFile } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
 import { inspect } from 'node:util';
 import { Static, Type as T } from '@sinclair/typebox';
 import { TypeCompiler } from '@sinclair/typebox/compiler';
 import { YoutubeConfig } from './config/_youtube';
+import { paths, within } from './config/paths';
 import { XMLParser } from 'fast-xml-parser';
 import { logger } from './util';
 const log = logger('youtube');
@@ -53,11 +53,8 @@ export const initYoutube = async ({ config }: YoutubeInit): Promise<Youtube> => 
   let lastVideo: string | undefined = undefined;
   let nextTime = Date.now();
 
-  const baseDir = resolve(__dirname, '..') + sep;
-  const stateFile = resolve(baseDir, stateFileName);
-  if (!stateFile.startsWith(baseDir)) {
-    throw new Error('Refusing to escape parent directory');
-  }
+  // A file in the data directory. Absolute.
+  const stateFile = within(paths.data, stateFileName);
 
   const pushVideos = async (videos: FeedEntry[]) => {
     const since = lastVideo;

@@ -9,6 +9,7 @@ import {
   Partials,
   PartialUser,
   Role,
+  Status,
   User,
 } from 'discord.js';
 
@@ -24,6 +25,8 @@ export type Discord = {
   getPingRole: (role: PingRoles) => Role | '';
   announce: (text: string) => Promise<boolean>;
   emoji: (name: string) => GuildEmoji | string;
+  /** Whether the gateway connection is up. */
+  isConnected: () => boolean;
   shutdown: () => Promise<void>;
 };
 
@@ -151,6 +154,7 @@ export const initDiscord = async ({ config, secrets }: DiscordInit): Promise<Dis
     getPingRole,
     emoji,
     announce,
+    isConnected: () => client.ws.status === Status.Ready,
     shutdown: async (): Promise<void> => {
       await client.destroy();
     },
