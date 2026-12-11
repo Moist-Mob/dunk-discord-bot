@@ -37,6 +37,8 @@ export type Youtube = {
 
 const compiled = TypeCompiler.Compile(RSS);
 
+const ascending = (a: FeedEntry, b: FeedEntry) => (a.published < b.published ? -1 : a.published > b.published ? 1 : 0);
+
 const toNotif = (video: FeedEntry): VideoNotification => {
   const url = `https://www.youtube.com/watch?v=${video['yt:videoId']}`;
   const d = new Date(video.published).getTime();
@@ -47,6 +49,9 @@ const toNotif = (video: FeedEntry): VideoNotification => {
 
 // How long a feed request may take before that poll gives up.
 const FETCH_TIMEOUT = 30_000;
+// Videos published longer ago than this are never announced, whatever the saved state says: a
+// lost or stale record can't send the whole feed again.
+const MAX_AGE = 24 * 60 * 60 * 1000;
 
 export const initYoutube = async ({ config }: YoutubeInit): Promise<Youtube> => {
   const { channelId, pollInterval, stateFile: stateFileName } = config;
@@ -84,24 +89,29 @@ export const initYoutube = async ({ config }: YoutubeInit): Promise<Youtube> => 
     }
   };
 
-  // Only the newest video in the feed is ever announced, and only when it is newer than the last
-  // one announced. With no usable record, it is announced.
-  const pushNewest = async (videos: FeedEntry[]) => {
-    const newest = videos.reduce((a, b) => (b.published > a.published ? b : a));
-    if (lastVideo !== undefined && newest.published <= lastVideo) return;
+  // Announced: the videos newer than the last one announced (all of them, with no usable
+  // record) that were also published within MAX_AGE. Oldest first, each recorded once
+  // announced, so the record always ends at the newest announced.
+  const pushVideos = async (videos: FeedEntry[]) => {
+    const cutoff = Date.now() - MAX_AGE;
+    const newVideos = videos
+      .filter(v => (lastVideo === undefined || v.published > lastVideo) && Date.parse(v.published) >= cutoff)
+      .sort(ascending);
 
-    const notif = toNotif(newest);
-    log.info(`new video: ${notif.title} - ${notif.url}`);
-    for (const cb of callbacks) {
+    for (const video of newVideos) {
       if (stopped) return;
-      try {
-        await cb(notif);
-      } catch (e) {
-        log.error('callback failed', e);
+      const notif = toNotif(video);
+      log.info(`new video: ${notif.title} - ${notif.url}`);
+      for (const cb of callbacks) {
+        try {
+          await cb(notif);
+        } catch (e) {
+          log.error('callback failed', e);
+        }
       }
+      lastVideo = video.published;
+      await saveState(video.published);
     }
-    lastVideo = newest.published;
-    await saveState(newest.published);
   };
 
   // `entry` is a list even when the feed has only one.
@@ -124,7 +134,7 @@ export const initYoutube = async ({ config }: YoutubeInit): Promise<Youtube> => 
         return;
       }
       if (obj.feed.entry.length > 0) {
-        await pushNewest(obj.feed.entry);
+        await pushVideos(obj.feed.entry);
       }
     } catch (e) {
       log.error('poll failed', e);

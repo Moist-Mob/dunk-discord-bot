@@ -67,7 +67,7 @@ The secrets file will need to be persisted, since it will be updated as the user
 
 `youtube.channelId` is the channel's id (it starts with `UC`). `pollInterval` is how often the channel's feed is checked, in milliseconds. `stateFile` is a file name in the data directory, where the last video announced is kept.
 
-Only the newest video in the feed is announced, and only when it is newer than the last one announced.
+Each video newer than the last one announced is announced, oldest first, as long as it was published within the last day. Older videos are never announced, so a lost state file costs at most a day's videos.
 
 ## Twitch setup
 
