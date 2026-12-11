@@ -1,10 +1,9 @@
 import { readFile, writeFile } from 'node:fs/promises';
-import { isAbsolute, relative, resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { Static, Type as T } from '@sinclair/typebox';
 import { TypeCompiler } from '@sinclair/typebox/compiler';
 import { YoutubeConfig } from './config/_youtube';
-import { paths } from './config/paths';
+import { paths, within } from './config/paths';
 import { XMLParser } from 'fast-xml-parser';
 import { logger } from './util';
 const log = logger('youtube');
@@ -54,12 +53,8 @@ export const initYoutube = async ({ config }: YoutubeInit): Promise<Youtube> => 
   let lastVideo: string | undefined = undefined;
   let nextTime = Date.now();
 
-  // stateFile is a name in the data directory.
-  const stateFile = resolve(paths.data, stateFileName);
-  const rel = relative(paths.data, stateFile);
-  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
-    throw new Error('stateFile must be a file name in the data directory');
-  }
+  // A file in the data directory. Absolute.
+  const stateFile = within(paths.data, stateFileName);
 
   const pushVideos = async (videos: FeedEntry[]) => {
     const since = lastVideo;
