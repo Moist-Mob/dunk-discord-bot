@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { inspect } from 'node:util';
 import { Static, Type as T } from '@sinclair/typebox';
 import { TypeCompiler } from '@sinclair/typebox/compiler';
@@ -36,7 +36,6 @@ export type Youtube = {
 };
 
 const compiled = TypeCompiler.Compile(RSS);
-const descending = (a: FeedEntry, b: FeedEntry) => (a.published < b.published ? 1 : a.published > b.published ? -1 : 0);
 const ascending = (a: FeedEntry, b: FeedEntry) => (a.published < b.published ? -1 : a.published > b.published ? 1 : 0);
 
 const toNotif = (video: FeedEntry): VideoNotification => {
@@ -47,21 +46,57 @@ const toNotif = (video: FeedEntry): VideoNotification => {
   return { title: video.title, url, relTime };
 };
 
+// How long a feed request may take before that poll gives up.
+const FETCH_TIMEOUT = 30_000;
+
 export const initYoutube = async ({ config }: YoutubeInit): Promise<Youtube> => {
   const { channelId, pollInterval, stateFile: stateFileName } = config;
   const callbacks: OnVideoCallback[] = [];
-  let lastVideo: string | undefined = undefined;
-  let nextTime = Date.now();
 
   // A file in the data directory. Absolute.
   const stateFile = within(paths.data, stateFileName);
 
-  const pushVideos = async (videos: FeedEntry[]) => {
-    const since = lastVideo;
-    const newVideos = since === undefined ? videos.slice(0, 1) : videos.filter(v => v.published > since);
+  // Set by shutdown: no more polls, and a poll under way announces nothing more.
+  let stopped = false;
 
-    videos.sort(ascending);
+  // The state file holds the `published` time of the last video announced. undefined: there
+  // is no usable record, so which videos were announced is unknown.
+  let lastVideo: string | undefined = undefined;
+  try {
+    const last = (await readFile(stateFile, 'utf-8')).trim();
+    if (last !== '' && !Number.isNaN(Date.parse(last))) {
+      lastVideo = last;
+    } else {
+      log.error(`ignoring statefile contents: ${JSON.stringify(last)}`);
+    }
+  } catch (e) {
+    log.error('failed to read statefile', e);
+  }
+
+  // Written to a temporary file and renamed into place, so that being stopped mid-write
+  // leaves the old record rather than an empty file.
+  const saveState = async (published: string) => {
+    try {
+      const tmp = `${stateFile}.tmp`;
+      await writeFile(tmp, published);
+      await rename(tmp, stateFile);
+    } catch (e) {
+      log.error('failed to write statefile', e);
+    }
+  };
+
+  const pushVideos = async (videos: FeedEntry[]) => {
+    const sorted = [...videos].sort(ascending);
+    const since = lastVideo;
+    // Only when the last video announced is in the feed, or older than something in it, can
+    // the newer ones be told apart as new. Otherwise (no record, or one older than the whole
+    // feed) announce just the newest, rather than everything the feed holds.
+    const known = since !== undefined && sorted.some(v => v.published <= since);
+    const newVideos = known ? sorted.filter(v => v.published > since) : sorted.slice(-1);
+
+    // Oldest first, recording each once announced, so the record always ends at the newest.
     for (const video of newVideos) {
+      if (stopped) return;
       const notif = toNotif(video);
       log.info(`new video: ${notif.title} - ${notif.url}`);
       for (const cb of callbacks) {
@@ -72,82 +107,68 @@ export const initYoutube = async ({ config }: YoutubeInit): Promise<Youtube> => 
         }
       }
       lastVideo = video.published;
-    }
-
-    if (lastVideo !== undefined) {
-      try {
-        await writeFile(stateFile, lastVideo);
-      } catch (e) {
-        log.error('failed to write statefile', e);
-      }
+      await saveState(video.published);
     }
   };
 
-  try {
-    const last = await readFile(stateFile, 'utf-8');
-    if (typeof last === 'string') {
-      lastVideo = last;
-    } else {
-      log.error('invalid statefile contents', last);
-    }
-  } catch (e) {
-    log.error('failed to read statefile', e);
-  }
-
-  let timer: NodeJS.Timeout | undefined = undefined;
-
-  const parser = new XMLParser();
+  // `entry` is a list even when the feed has only one.
+  const parser = new XMLParser({ isArray: name => name === 'entry' });
   const poll = async () => {
     try {
-      const res = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`);
+      const res = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`, {
+        signal: AbortSignal.timeout(FETCH_TIMEOUT),
+      });
+      if (!res.ok) {
+        log.error(`poll failed: HTTP ${res.status}`);
+        return;
+      }
       const obj = parser.parse(await res.text());
       if (!compiled.Check(obj)) {
         log.error('rss schema error');
         for (const err of compiled.Errors(obj)) {
           log.error(`${err.path}: ${err.message}`);
         }
-      } else {
-        if (obj.feed.entry.length > 0) {
-          pushVideos(obj.feed.entry);
-        }
+        return;
+      }
+      if (obj.feed.entry.length > 0) {
+        await pushVideos(obj.feed.entry);
       }
     } catch (e) {
       log.error('poll failed', e);
-    } finally {
-      pollNext();
     }
   };
 
-  const pollNext = () => {
-    new Promise(resolve => {
-      clearTimeout(timer);
-      const waitFor = Math.max(0, nextTime - Date.now());
-      if (waitFor > 0) log.info(`poll: waiting ${waitFor / 1000}s`);
-      timer = setTimeout(resolve, waitFor);
-    })
-      .then(() => poll())
-      .then(() => {
-        log.info('poll success');
-      })
-      .catch(e => {
-        log.error('poll error', e);
-      })
-      .finally(() => {
-        nextTime += pollInterval;
-        pollNext();
-      });
+  // One poll at a time: each, announcements included, finishes before the wait for the next
+  // starts. Polls are pollInterval apart, start to start, unless one overruns.
+  let timer: NodeJS.Timeout | undefined = undefined;
+  let wake: (() => void) | undefined = undefined;
+  const sleep = (ms: number) =>
+    new Promise<void>(resolve => {
+      wake = resolve;
+      timer = setTimeout(resolve, ms);
+    });
+  const run = async () => {
+    // The first poll waits a tick, so that callbacks registered right after initYoutube
+    // returns see it.
+    let next = Date.now();
+    while (!stopped) {
+      await sleep(Math.max(0, next - Date.now()));
+      if (stopped) break;
+      next = Date.now() + pollInterval;
+      await poll();
+    }
   };
-
-  pollNext();
+  void run();
 
   return {
     onVideo: (cb: OnVideoCallback) => {
       callbacks.push(cb);
     },
     shutdown: async () => {
+      stopped = true;
       callbacks.length = 0;
       clearTimeout(timer);
-      timer = undefined;
+      wake?.();
     },
   };
 };
