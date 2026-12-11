@@ -32,7 +32,7 @@ Create a file, `config.json`, in the project root, with the following structure:
   },
   "youtube": {
     "channelId": "youtube channel id",
-    "pollInterval": 300000,
+    "pollInterval": 900000,
     "stateFile": "file name in the data directory"
   }
 }
@@ -62,6 +62,12 @@ Create a file, `secrets.json`, in the project root, with the following structure
 ```
 
 The secrets file will need to be persisted, since it will be updated as the user access token expires and gets refreshed. So, if you're running in Docker, mount it writable.
+
+## YouTube setup
+
+`youtube.channelId` is the channel's id (it starts with `UC`). `pollInterval` is how often the channel's feed is checked, in milliseconds. `stateFile` is a file name in the data directory, where the last video announced is kept.
+
+Each video newer than the last one announced is announced, oldest first, as long as it was published within the last day. Older videos are never announced, so a lost state file costs at most a day's videos.
 
 ## Twitch setup
 
